@@ -10,7 +10,6 @@ interface SignatureData {
     seat: string;
     signatureUrl: string;
     pdfUrl?: string;
-    timestamp: any;
     city?: string;
     school?: string;
 }

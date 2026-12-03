@@ -79,7 +79,7 @@ const SignatureForm: React.FC = () => {
 
         const randomInRange = (min: number, max: number) => Math.random() * (max - min) + min;
 
-        const interval: any = setInterval(function () {
+        const interval = setInterval(function () {
             const timeLeft = animationEnd - Date.now();
 
             if (timeLeft <= 0) {
@@ -680,15 +680,26 @@ const SignatureForm: React.FC = () => {
 };
 
 // Reusable Input Component with Colorful Styles
-const InputField = ({ label, name, type, placeholder, icon, color, onChange, maxLength }: any) => {
-    const colorClasses: any = {
+interface InputFieldProps {
+    label: string;
+    name: string;
+    type: string;
+    placeholder: string;
+    icon: React.ReactNode;
+    color: 'blue' | 'pink' | 'orange' | 'teal';
+    onChange: React.ChangeEventHandler<HTMLInputElement>;
+    maxLength?: number;
+}
+
+const InputField = ({ label, name, type, placeholder, icon, color, onChange, maxLength }: InputFieldProps) => {
+    const colorClasses: Record<InputFieldProps['color'], string> = {
         blue: "focus:ring-vibrant-blue focus:border-vibrant-blue text-vibrant-blue",
         pink: "focus:ring-vibrant-pink focus:border-vibrant-pink text-vibrant-pink",
         orange: "focus:ring-vibrant-orange focus:border-vibrant-orange text-vibrant-orange",
         teal: "focus:ring-vibrant-teal focus:border-vibrant-teal text-vibrant-teal",
     };
 
-    const iconColorClasses: any = {
+    const iconColorClasses: Record<InputFieldProps['color'], string> = {
         blue: "text-vibrant-blue bg-blue-50",
         pink: "text-vibrant-pink bg-pink-50",
         orange: "text-vibrant-orange bg-orange-50",

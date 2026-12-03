@@ -26,7 +26,7 @@ if (typeof window !== 'undefined') {
     try {
         if (location.hostname === "localhost") {
             // Use a fixed debug token for localhost to avoid 403 errors after cache clear
-            (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = "be22317e-4cb0-40f6-a808-82c25afd555e";
+            (self as typeof self & { FIREBASE_APPCHECK_DEBUG_TOKEN?: string }).FIREBASE_APPCHECK_DEBUG_TOKEN = "be22317e-4cb0-40f6-a808-82c25afd555e";
         }
 
         initializeAppCheck(app, {

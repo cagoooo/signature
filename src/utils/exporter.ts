@@ -8,7 +8,7 @@ interface SignatureData {
     cls: string;
     seat: string;
     signatureUrl: string;
-    timestamp: any;
+    timestamp: { toDate(): Date } | null;
 }
 
 export const exportToExcel = (signatures: SignatureData[], fileName: string = 'signatures_export') => {

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { db, auth } from '../firebase';
 import { collection, query, orderBy, getDocs, deleteDoc, doc, limit, startAfter, where } from 'firebase/firestore';
+import type { DocumentData, QueryDocumentSnapshot, Timestamp } from 'firebase/firestore';
 import { signOut } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Search, Users, FileSignature, Calendar, Filter, Home, Loader2, CheckCircle, Trash2, AlertTriangle, X, Download, FileSpreadsheet, FileDown } from 'lucide-react';
@@ -17,7 +18,7 @@ interface SignatureData {
     cls: string;
     seat: string;
     signatureUrl: string;
-    timestamp: any;
+    timestamp: Timestamp;
     isAgreed: boolean;
 }
 
@@ -38,20 +39,15 @@ const Dashboard: React.FC = () => {
     const [isDeleting, setIsDeleting] = useState(false);
 
     // Pagination State
-    const [lastVisible, setLastVisible] = useState<any>(null);
+    const lastVisible = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
     const [isLoadingMore, setIsLoadingMore] = useState(false);
     const [hasMore, setHasMore] = useState(true);
 
-    // Initial Load
-    useEffect(() => {
-        fetchSignatures(true);
-    }, [filterClass]); // Refetch when filter changes
-
-    const fetchSignatures = async (isInitial = false) => {
+    const fetchSignatures = useCallback(async (isInitial = false) => {
         if (isInitial) {
             setLoading(true);
             setSignatures([]);
-            setLastVisible(null);
+            lastVisible.current = null;
             setHasMore(true);
         } else {
             setIsLoadingMore(true);
@@ -84,8 +80,8 @@ const Dashboard: React.FC = () => {
                 return;
             }
 
-            if (!isInitial && lastVisible) {
-                q = query(q, startAfter(lastVisible));
+            if (!isInitial && lastVisible.current) {
+                q = query(q, startAfter(lastVisible.current));
             }
 
             q = query(q, limit(PAGE_SIZE));
@@ -100,7 +96,7 @@ const Dashboard: React.FC = () => {
                     ...doc.data()
                 })) as SignatureData[];
 
-                setLastVisible(snapshot.docs[snapshot.docs.length - 1]);
+                lastVisible.current = snapshot.docs[snapshot.docs.length - 1];
                 setSignatures(prev => isInitial ? data : [...prev, ...data]);
 
                 if (snapshot.docs.length < PAGE_SIZE) {
@@ -113,7 +109,11 @@ const Dashboard: React.FC = () => {
             setLoading(false);
             setIsLoadingMore(false);
         }
-    };
+    }, [filterClass]);
+
+    useEffect(() => {
+        void fetchSignatures(true);
+    }, [fetchSignatures]);
 
     const handleLogout = async () => {
         await signOut(auth);

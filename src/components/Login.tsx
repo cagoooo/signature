@@ -20,7 +20,7 @@ const Login: React.FC = () => {
         try {
             await signInWithEmailAndPassword(auth, email, password);
             navigate('/admin/dashboard');
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error(err);
             setError('登入失敗，請檢查帳號密碼。');
         } finally {
