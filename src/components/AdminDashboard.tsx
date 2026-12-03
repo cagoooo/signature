@@ -8,6 +8,7 @@ import { downloadBatchPDFs } from '../utils/batchDownloader';
 import { downloadClassConsentPackage, getConsentStatus, normalizeConsentGrouping, matchesSchoolSearch, matchesConsentSearch } from '../utils/classConsentPackage';
 import { Download, LogOut, Search, Filter, Loader2, FileText, Trash2, CheckSquare, Square, Home, User, Users, Calendar, PenTool, MapPin, School, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { reviewConsentRecords } from '../utils/consentReview';
 
 interface SignatureData {
     id: string;
@@ -39,12 +40,13 @@ const TAIWAN_CITIES = [
     "高雄市", "屏東縣", "宜蘭縣", "花蓮縣", "臺東縣", "澎湖縣", "金門縣", "連江縣"
 ];
 
-const GroupingNote: React.FC<{ record: SignatureData; grouping: ReturnType<typeof normalizeConsentGrouping> }> = ({ record, grouping }) => {
+const GroupingNote: React.FC<{ record: SignatureData; grouping: ReturnType<typeof normalizeConsentGrouping>; reviewNotes?: string[] }> = ({ record, grouping, reviewNotes = [] }) => {
     const hasChanges = (['city', 'school', 'grade', 'cls', 'seat'] as const)
         .some(key => grouping[key] !== String(record[key] ?? ''));
-    if (!hasChanges && !grouping.needsReview) return null;
+    if (!hasChanges && !grouping.needsReview && !reviewNotes.length) return null;
     return (
         <div className="mt-1 text-xs leading-relaxed break-words">
+            {reviewNotes.map(note => <p key={note} className="text-amber-800 font-bold mt-1">⚠ {note}</p>)}
             {grouping.needsReview && (
                 <span title={grouping.notes.join('；')} className="inline-block bg-amber-50 text-amber-800 border border-amber-200 rounded-md px-2 py-0.5 font-bold">
                     歸類待確認
@@ -77,6 +79,9 @@ const AdminDashboard: React.FC = () => {
     const normalizedSignatures = useMemo(() => signatures.map(record => ({
         record, grouping: normalizeConsentGrouping(record),
     })), [signatures]);
+    const reviewNotes = useMemo(() => reviewConsentRecords(normalizedSignatures.map(({ record, grouping }) => ({
+        ...record, city: grouping.city, school: grouping.school,
+    }))), [normalizedSignatures]);
 
     useEffect(() => {
         fetchSignatures();
@@ -440,6 +445,7 @@ const AdminDashboard: React.FC = () => {
                         目前篩選：{filteredSignatures.length} 筆｜同意 {consentCounts.agreed} 筆｜不同意 {consentCounts.disagreed} 筆｜意願未記錄 {consentCounts.unknown} 筆｜歸類待確認 {needsReviewCount} 筆
                     </p>
                     <p>學校與班級會依共同規則整理，同名學校按縣市分開；待確認紀錄保留原填內容，請核對後再分送各班。</p>
+                    <p>疑似測試、重複或缺少附件連結：{filteredSignatures.filter(record => reviewNotes.has(record.id)).length} 筆。提醒僅供人工核對，不會自動刪除。</p>
                     <p>本次打包包含目前篩選的全部資料，不受勾選影響；僅含已送出簽署，無法判定未回覆學生。</p>
                     {packageMessage && (
                         <p
@@ -546,7 +552,7 @@ const AdminDashboard: React.FC = () => {
                                                         <div className="flex flex-col">
                                                             <span className="text-xs text-gray-500 font-bold">{grouping.city}</span>
                                                             <span className="text-sm font-bold text-gray-700">{grouping.school}</span>
-                                                            <GroupingNote record={item} grouping={grouping} />
+                                                            <GroupingNote record={item} grouping={grouping} reviewNotes={reviewNotes.get(item.id)} />
                                                         </div>
                                                     </td>
                                                     <td className="p-5">
@@ -671,7 +677,7 @@ const AdminDashboard: React.FC = () => {
                                                                 {getConsentStatus(item.isAgreed)}
                                                             </span>
                                                         </div>
-                                                        <GroupingNote record={item} grouping={grouping} />
+                                                        <GroupingNote record={item} grouping={grouping} reviewNotes={reviewNotes.get(item.id)} />
                                                     </div>
                                                 </div>
                                                 <button

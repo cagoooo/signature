@@ -10,6 +10,7 @@ import { sendConsentEmail } from '../utils/emailService';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { notifySignatureFailure } from '../utils/notificationService';
+import { hasSuspiciousInput } from '../utils/consentReview';
 
 interface FormData {
     city: string;
@@ -148,6 +149,11 @@ const SignatureForm: React.FC = () => {
             alert('請先簽名！');
             return;
         }
+
+        if (hasSuspiciousInput(normalizedFormData.school, normalizedFormData.studentName, normalizedFormData.parentName)
+            && !window.confirm('學校或姓名看起來可能是測試內容，請再次確認填寫正確。仍要繼續送出嗎？')) return;
+
+        if (!window.confirm(`請確認資料：\n${normalizedFormData.city} ${normalizedFormData.school}\n${normalizedFormData.grade} 年 ${normalizedFormData.cls} 班 ${normalizedFormData.seat} 號\n學生：${normalizedFormData.studentName}\n家長：${normalizedFormData.parentName}\n授權意願：${normalizedFormData.isAgreed === 'yes' ? '同意' : '不同意'}\n\n確認送出嗎？`)) return;
 
         setFormData(normalizedFormData);
         setLoading(true);
