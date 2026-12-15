@@ -12,5 +12,8 @@
   },
   "dependencies": {
     "firebase-functions": "^7.2.5"
+  },
+  "overrides": {
+    "protobufjs": "^7.6.6"
   }
 }
