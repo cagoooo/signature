@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { normalizeConsentGrouping, normalizeConsentNumber } from './consentGrouping';
 export { normalizeConsentGrouping, matchesSchoolSearch, matchesConsentSearch } from './consentGrouping';
 
@@ -114,22 +114,27 @@ function detailRow(record: ConsentRecord): CellValue[] {
     ];
 }
 
-function makeSheet(headers: string[], rows: CellValue[][], widths?: number[]): XLSX.WorkSheet {
-    // aoa_to_sheet 將文字建立為字串儲存格，不把 =、+、-、@ 開頭的使用者輸入轉成公式。
-    const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-    sheet['!cols'] = headers.map((_, index) => ({ wch: widths?.[index] ?? 20 }));
-    sheet['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: headers.length - 1 } }) };
-    return sheet;
+function addSheet(workbook: ExcelJS.Workbook, name: string, headers: string[], rows: CellValue[][], widths?: number[]): void {
+    // ExcelJS addRow 將文字建立為字串儲存格，不把 =、+、-、@ 開頭的使用者輸入轉成公式。
+    const sheet = workbook.addWorksheet(name);
+    sheet.columns = headers.map((header, index) => ({ header, width: widths?.[index] ?? 20 }));
+    for (const row of rows) {
+        sheet.addRow(row);
+    }
+    sheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: rows.length + 1, column: headers.length },
+    };
 }
 
-function addDetails(workbook: XLSX.WorkBook, records: ConsentRecord[], name: string): void {
-    XLSX.utils.book_append_sheet(workbook, makeSheet(
+function addDetails(workbook: ExcelJS.Workbook, records: ConsentRecord[], name: string): void {
+    addSheet(workbook, name,
         DETAIL_HEADERS, records.map(detailRow), [14, 26, 8, 8, 8, 16, 16, 30, 16, 24, 55, 55, 30, 14, 30, 14, 18, 12, 70],
-    ), name);
+    );
 }
 
-function addNotes(workbook: XLSX.WorkBook, filters: PackageFilters, createdAt: string, scope: string): void {
-    XLSX.utils.book_append_sheet(workbook, makeSheet(['項目', '內容'], [
+function addNotes(workbook: ExcelJS.Workbook, filters: PackageFilters, createdAt: string, scope: string): void {
+    addSheet(workbook, '匯出說明', ['項目', '內容'], [
         ['產生時間（臺灣，Asia/Taipei）', createdAt],
         ['資料範圍', scope],
         ['搜尋條件', filters.searchTerm.trim() || '全部'],
@@ -145,7 +150,7 @@ function addNotes(workbook: XLSX.WorkBook, filters: PackageFilters, createdAt: s
         ['學校整理', '桃園市石門國小的已知簡稱與全名統一歸類；不同縣市同名學校不合併。其他學校僅整理字形、空白及國民小學簡稱，保留標點。'],
         ['待確認歸類', '縣市、學校或年班有缺漏或矛盾時，另外列入待確認歸類，並按原填資料隔開，請人工核對後再使用。'],
         ['原始資料', '所有明細保留原始縣市、學校、年級、班級、座號及歸類說明；僅整理下載檔案，不修改系統內的原始簽署資料。'],
-    ], [28, 100]), '匯出說明');
+    ], [28, 100]);
 }
 
 function sanitizeComponent(value: string): string {
@@ -171,8 +176,8 @@ function allocateComponent(value: string, used: Set<string>): string {
     return name;
 }
 
-function workbookBytes(workbook: XLSX.WorkBook): Uint8Array {
-    return new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }));
+async function workbookBytes(workbook: ExcelJS.Workbook): Promise<Uint8Array> {
+    return new Uint8Array(await workbook.xlsx.writeBuffer());
 }
 
 export async function buildClassConsentPackage(records: ConsentRecord[], filters: PackageFilters): Promise<Uint8Array> {
@@ -227,7 +232,7 @@ export async function buildClassConsentPackage(records: ConsentRecord[], filters
             `${group.grade || '未填'}年${group.cls || '未填'}${group.cls.endsWith('班') ? '' : '班'}`;
         const classFolder = allocateComponent(classLabel, usedClasses.get(schoolKey)!);
         const path = `${schoolPaths.get(schoolKey)!}/${classFolder}/班級簽署明細.xlsx`;
-        const workbook = XLSX.utils.book_new();
+        const workbook = new ExcelJS.Workbook();
         addDetails(workbook, group.records, '全部明細');
         addDetails(workbook, agreed, '同意');
         addDetails(workbook, disagreed, '不同意');
@@ -235,20 +240,20 @@ export async function buildClassConsentPackage(records: ConsentRecord[], filters
         addDetails(workbook, group.needsReview ? group.records : [], '待確認歸類');
         addNotes(workbook, filters, createdAt,
             `目前篩選結果中的 ${group.city || '未填縣市'}／${group.school || '未填學校'}／${classLabel}，共 ${group.records.length} 筆簽署`);
-        zip.file(path, workbookBytes(workbook));
+        zip.file(path, await workbookBytes(workbook));
         summaryRows.push([group.city || '未填縣市', group.school || '未填學校', group.grade, group.cls,
             group.records.length, agreed.length, disagreed.length, unknown.length, path,
             group.needsReview ? '待確認歸類' : '已歸類']);
     }
     summaryRows.push(['合計', '', '', '', records.length, totalAgree, totalDisagree, totalUnknown, '', '']);
-    const overview = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(overview, makeSheet([
+    const overview = new ExcelJS.Workbook();
+    addSheet(overview, '班級總覽', [
         '縣市', '學校', '年級', '班級', '全部簽署筆數', '同意簽署筆數', '不同意簽署筆數', '意願未記錄簽署筆數', '班級明細檔案', '歸類狀態',
-    ], summaryRows, [14, 26, 8, 8, 18, 18, 20, 24, 65, 18]), '班級總覽');
+    ], summaryRows, [14, 26, 8, 8, 18, 18, 20, 24, 65, 18]);
     addDetails(overview, allRecords, '全部明細');
     addDetails(overview, allRecords.filter(record => normalizeConsentGrouping(record).needsReview), '待確認歸類');
     addNotes(overview, filters, createdAt, `目前篩選結果全部 ${records.length} 筆簽署，不受勾選狀態限制`);
-    zip.file('班級總覽.xlsx', workbookBytes(overview));
+    zip.file('班級總覽.xlsx', await workbookBytes(overview));
     zip.file('使用說明.txt', [
         `班級同意書資料包\n產生時間（臺灣）：${createdAt}`,
         '先開啟班級總覽.xlsx 查看各班筆數與全部明細，再依縣市／學校／班級資料夾開啟班級簽署明細.xlsx。',

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { build } from 'esbuild';
 import JSZip from 'jszip';
-import XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 
 const root = resolve(import.meta.dirname, '..');
 const temporary = await mkdtemp(join(tmpdir(), 'signature-package-test-'));
@@ -26,13 +26,44 @@ const fixture = (id, changes = {}) => ({
     isAgreed: true,
     ...changes,
 });
-const rows = (workbook, sheet) => XLSX.utils.sheet_to_json(workbook.Sheets[sheet], { defval: '' });
+const sheetHeaders = (workbook, sheetName) => {
+    const ws = workbook.getWorksheet(sheetName);
+    if (!ws) return [];
+    const headers = [];
+    const row = ws.getRow(1);
+    for (let c = 1; c <= row.cellCount; c++) {
+        const v = row.getCell(c).value;
+        headers.push(v === null || v === undefined ? '' : String(v));
+    }
+    return headers;
+};
+const rows = (workbook, sheetName) => {
+    const ws = workbook.getWorksheet(sheetName);
+    if (!ws) return [];
+    const headers = sheetHeaders(workbook, sheetName);
+    const out = [];
+    for (let r = 2; r <= ws.rowCount; r++) {
+        const row = ws.getRow(r);
+        const obj = {};
+        let hasAny = false;
+        headers.forEach((h, i) => {
+            const v = row.getCell(i + 1).value;
+            const val = v === null || v === undefined ? '' : v;
+            if (val !== '') hasAny = true;
+            obj[h] = val;
+        });
+        if (hasAny) out.push(obj);
+    }
+    return out;
+};
 const inspectPackage = async (bytes) => {
     const zip = await JSZip.loadAsync(bytes);
     const workbooks = new Map();
     for (const [name, file] of Object.entries(zip.files)) {
         if (!file.dir && name.endsWith('.xlsx')) {
-            workbooks.set(name, XLSX.read(await file.async('nodebuffer'), { type: 'buffer' }));
+            const wb = new ExcelJS.Workbook();
+            await wb.xlsx.load(await file.async('nodebuffer'));
+            workbooks.set(name, wb);
         }
     }
     return { zip, workbooks };
@@ -40,7 +71,7 @@ const inspectPackage = async (bytes) => {
 
 try {
     await build({ entryPoints: [join(root, 'src/utils/classConsentPackage.ts')],
-        bundle: true, platform: 'node', format: 'cjs',
+        bundle: true, platform: 'node', format: 'cjs', external: ['@aws-sdk/client-s3'],
         outfile: join(temporary, 'package.cjs'), logLevel: 'silent' });
     const { buildClassConsentPackage, getConsentStatus, normalizeConsentGrouping } =
         (await import(pathToFileURL(join(temporary, 'package.cjs')).href)).default;
@@ -84,8 +115,7 @@ try {
         const schoolB = classBooks(pack).find(([name]) => name.includes('測試乙校'))[1];
         for (const name of ['不同意', '意願未記錄']) {
             assert.equal(rows(schoolB, name).length, 0);
-            assert.deepEqual(XLSX.utils.sheet_to_json(schoolB.Sheets[name], { header: 1 })[0],
-                XLSX.utils.sheet_to_json(schoolB.Sheets['全部明細'], { header: 1 })[0]);
+            assert.deepEqual(sheetHeaders(schoolB, name), sheetHeaders(schoolB, '全部明細'));
         }
     });
     await verify('重複學生與紀錄 ID 不會遭自動去重', async () => {
@@ -136,12 +166,13 @@ try {
         const formula = await inspectPackage(await buildClassConsentPackage([fixture('formula', {
             studentName: '=SUM(1,2)', parentName: '+合成家長', email: '@example.invalid', signatureUrl: '-合成連結',
         })], filters));
-        const sheet = formula.workbooks.get('班級總覽.xlsx').Sheets['全部明細'];
+        const sheet = formula.workbooks.get('班級總覽.xlsx').getWorksheet('全部明細');
         for (const address of ['F2', 'G2', 'H2', 'K2']) {
-            assert.equal(sheet[address].t, 's');
-            assert.equal(sheet[address].f, undefined);
+            const cell = sheet.getCell(address);
+            assert.equal(typeof cell.value, 'string');
+            assert.equal(cell.formula, undefined);
         }
-        assert.equal(sheet.F2.v, '=SUM(1,2)');
+        assert.equal(sheet.getCell('F2').value, '=SUM(1,2)');
     });
     await verify('空篩選結果明確拒絕打包', async () => {
         await assert.rejects(buildClassConsentPackage([], filters), /沒有簽署資料/);
@@ -211,12 +242,12 @@ try {
     await verify('原13個明細欄位維持順序，待確認分類也保留空表頭', async () => {
         const single = await inspectPackage(await buildClassConsentPackage([fixture('single', { school: '石門國小', grade: '1', cls: '4' })], filters));
         const book = single.workbooks.get('班級總覽.xlsx');
-        const headers = XLSX.utils.sheet_to_json(book.Sheets['全部明細'], { header: 1 })[0];
+        const headers = sheetHeaders(book, '全部明細');
         assert.deepEqual(headers.slice(0, 13), ['縣市', '學校', '年級', '班級', '座號', '學生姓名', '家長姓名',
             '家長 Email', '簽署意願', '簽署時間（臺灣）', '簽名圖檔連結', 'PDF 連結', '紀錄 ID']);
         for (const current of single.workbooks.values()) {
             assert.equal(rows(current, '待確認歸類').length, 0);
-            assert.deepEqual(XLSX.utils.sheet_to_json(current.Sheets['待確認歸類'], { header: 1 })[0], headers);
+            assert.deepEqual(sheetHeaders(current, '待確認歸類'), headers);
         }
     });
     await verify('明確命名班前後綴合併，重複班字列待確認並保留原值', async () => {

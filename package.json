@@ -35,7 +35,7 @@
     "react-router-dom": "^7.13.0",
     "react-signature-canvas": "^1.1.0-alpha.2",
     "tailwindcss": "^4.1.18",
-    "xlsx": "^0.18.5"
+    "exceljs": "^4.4.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
@@ -55,6 +55,7 @@
     "vite": "^7.2.4"
   },
   "overrides": {
-    "@grpc/grpc-js": "^1.14.7"
+    "@grpc/grpc-js": "^1.14.7",
+    "unzipper": "^0.12.5"
   }
 }

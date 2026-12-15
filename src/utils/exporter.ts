@@ -1,4 +1,5 @@
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import { saveAs } from 'file-saver';
 
 interface SignatureData {
     id: string;
@@ -11,38 +12,29 @@ interface SignatureData {
     timestamp: { toDate(): Date } | null;
 }
 
-export const exportToExcel = (signatures: SignatureData[], fileName: string = 'signatures_export') => {
-    // Format data for Excel
-    const data = signatures.map(sig => ({
-        '年級': sig.grade,
-        '班級': sig.cls,
-        '座號': sig.seat,
-        '學生姓名': sig.studentName,
-        '家長姓名': sig.parentName,
-        '簽署時間': sig.timestamp?.toDate ? sig.timestamp.toDate().toLocaleString() : new Date().toLocaleString(),
-        '簽名檔連結': sig.signatureUrl
-    }));
+export const exportToExcel = async (signatures: SignatureData[], fileName: string = 'signatures_export') => {
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('Signatures');
+    const headers = ['年級', '班級', '座號', '學生姓名', '家長姓名', '簽署時間', '簽名檔連結'];
+    const widths = [10, 10, 10, 15, 15, 25, 50];
+    worksheet.columns = headers.map((header, i) => ({ header, width: widths[i] }));
 
-    // Create worksheet
-    const worksheet = XLSX.utils.json_to_sheet(data);
+    signatures.forEach(sig => {
+        worksheet.addRow([
+            sig.grade,
+            sig.cls,
+            sig.seat,
+            sig.studentName,
+            sig.parentName,
+            sig.timestamp?.toDate ? sig.timestamp.toDate().toLocaleString() : new Date().toLocaleString(),
+            sig.signatureUrl,
+        ]);
+    });
 
-    // Set column widths
-    const wscols = [
-        { wch: 10 }, // Grade
-        { wch: 10 }, // Class
-        { wch: 10 }, // Seat
-        { wch: 15 }, // Student Name
-        { wch: 15 }, // Parent Name
-        { wch: 25 }, // Timestamp
-        { wch: 50 }  // URL
-    ];
-    worksheet['!cols'] = wscols;
-
-    // Create workbook
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Signatures');
-
-    // Generate Excel file
+    const buffer = await workbook.xlsx.writeBuffer();
     const dateStr = new Date().toISOString().split('T')[0];
-    XLSX.writeFile(workbook, `${fileName}_${dateStr}.xlsx`);
+    saveAs(
+        new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+        `${fileName}_${dateStr}.xlsx`,
+    );
 };

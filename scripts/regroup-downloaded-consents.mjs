@@ -6,7 +6,32 @@ import { resolve, join, dirname, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import JSZip from 'jszip';
-import XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+
+const readSheetRows = (workbook, sheetName) => {
+    const ws = workbook.getWorksheet(sheetName);
+    if (!ws) return [];
+    const headers = [];
+    const headerRow = ws.getRow(1);
+    for (let c = 1; c <= headerRow.cellCount; c++) {
+        const v = headerRow.getCell(c).value;
+        headers.push(v === null || v === undefined ? '' : String(v));
+    }
+    const out = [];
+    for (let r = 2; r <= ws.rowCount; r++) {
+        const row = ws.getRow(r);
+        const obj = {};
+        let hasAny = false;
+        headers.forEach((h, i) => {
+            const v = row.getCell(i + 1).value;
+            const val = v === null || v === undefined ? '' : v;
+            if (val !== '') hasAny = true;
+            obj[h] = val;
+        });
+        if (hasAny) out.push(obj);
+    }
+    return out;
+};
 
 const root = resolve(import.meta.dirname, '..');
 const options = Object.fromEntries(process.argv.slice(2).map(argument => {
@@ -25,9 +50,10 @@ assert.ok(sourcePath.toLowerCase() !== outputPath.toLowerCase(), '不得覆寫�
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const inputBytes = await readFile(sourcePath);
 const originalHash = digest(inputBytes);
-const workbook = XLSX.read(inputBytes, { type: 'buffer' });
-assert.ok(workbook.Sheets['全部明細'], '輸入檔案缺少「全部明細」工作表');
-const originalRows = XLSX.utils.sheet_to_json(workbook.Sheets['全部明細'], { defval: '' });
+const workbook = new ExcelJS.Workbook();
+await workbook.xlsx.load(inputBytes);
+assert.ok(workbook.getWorksheet('全部明細'), '輸入檔案缺少「全部明細」工作表');
+const originalRows = readSheetRows(workbook, '全部明細');
 assert.ok(originalRows.length > 0, '輸入檔案沒有簽署資料');
 const value = (row, name) => String(row[name] ?? '');
 const originalField = (row, name) => Object.hasOwn(row, `原始${name}`) ? value(row, `原始${name}`) : value(row, name);
@@ -45,8 +71,8 @@ const records = originalRows.map(row => {
         timestamp, isAgreed: status === '同意' ? true : status === '不同意' ? false : undefined,
     };
 });
-const noteRows = workbook.Sheets['匯出說明']
-    ? XLSX.utils.sheet_to_json(workbook.Sheets['匯出說明'], { defval: '' }) : [];
+const noteRows = workbook.getWorksheet('匯出說明')
+    ? readSheetRows(workbook, '匯出說明') : [];
 const note = (...names) => String(noteRows.find(row => names.includes(row['項目']))?.['內容'] ?? '');
 const filterValue = (...names) => { const text = note(...names); return text === '全部' ? '' : text; };
 const filters = {
@@ -60,13 +86,14 @@ assert.ok(resolve(temporary).startsWith(`${resolve(temporaryBase)}\\`) || resolv
     '暫存路徑必須位於專案的 node_modules/.tmp');
 try {
     await build({ entryPoints: [join(root, 'src/utils/classConsentPackage.ts')], bundle: true,
-        platform: 'node', format: 'cjs', outfile: join(temporary, 'package.cjs'), logLevel: 'silent' });
+        platform: 'node', format: 'cjs', external: ['@aws-sdk/client-s3'], outfile: join(temporary, 'package.cjs'), logLevel: 'silent' });
     const { buildClassConsentPackage } = (await import(pathToFileURL(join(temporary, 'package.cjs')).href)).default;
     const bytes = await buildClassConsentPackage(records, filters);
     const zip = await JSZip.loadAsync(bytes);
     assert.ok(zip.file('班級總覽.xlsx'), '重新歸類的 ZIP 缺少總覽');
-    const corrected = XLSX.read(await zip.file('班級總覽.xlsx').async('nodebuffer'), { type: 'buffer' });
-    const correctedRows = XLSX.utils.sheet_to_json(corrected.Sheets['全部明細'], { defval: '' });
+    const corrected = new ExcelJS.Workbook();
+    await corrected.xlsx.load(await zip.file('班級總覽.xlsx').async('nodebuffer'));
+    const correctedRows = readSheetRows(corrected, '全部明細');
     assert.ok(correctedRows.length === originalRows.length, '重新整理後資料筆數不符，尚未寫入輸出檔');
     const ids = rows => JSON.stringify(rows.map(row => value(row, '紀錄 ID')).sort());
     assert.ok(ids(correctedRows) === ids(originalRows), '重新整理後紀錄 ID 數量不符，尚未寫入輸出檔');
@@ -87,7 +114,7 @@ try {
     assert.ok(digest(await readFile(sourcePath)) === originalHash, '輸入檔案發生變動，尚未寫入輸出檔');
     await mkdir(dirname(outputPath), { recursive: true });
     await writeFile(outputPath, bytes, { flag: 'wx' });
-    const overview = XLSX.utils.sheet_to_json(corrected.Sheets['班級總覽'], { defval: '' })
+    const overview = readSheetRows(corrected, '班級總覽')
         .filter(row => row['縣市'] !== '合計');
     console.log(`本機重新歸類完成：${originalRows.length} 筆，${overview.length} 個班級分組。`);
     console.log(`同意／不同意／意願未記錄筆數：${statuses(correctedRows).join('／')}`);

@@ -3,7 +3,8 @@ import { db, auth } from '../firebase';
 import { collection, getDocs, query, orderBy, Timestamp, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { signOut } from 'firebase/auth';
 import { useNavigate, Link } from 'react-router-dom';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import { saveAs } from 'file-saver';
 import { downloadBatchPDFs } from '../utils/batchDownloader';
 import { downloadClassConsentPackage, getConsentStatus, normalizeConsentGrouping, matchesSchoolSearch, matchesConsentSearch } from '../utils/classConsentPackage';
 import { Download, LogOut, Search, Filter, Loader2, FileText, Trash2, CheckSquare, Square, Home, User, Users, Calendar, PenTool, MapPin, School, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
@@ -172,7 +173,7 @@ const AdminDashboard: React.FC = () => {
         }));
     };
 
-    const exportToExcel = () => {
+    const exportToExcel = async () => {
         const dataToExport = filteredRows.map(({ record: item, grouping }) => ({
             "縣市": grouping.city,
             "學校": grouping.school,
@@ -183,7 +184,7 @@ const AdminDashboard: React.FC = () => {
             "家長姓名": item.parentName,
             "簽署意願": getConsentStatus(item.isAgreed),
             "家長Email": item.email || '',
-            "簽署時間": item.timestamp?.toDate().toLocaleString(),
+            "簽署時間": item.timestamp?.toDate().toLocaleString() || '',
             "簽名檔連結": item.signatureUrl,
             "同意書PDF連結": item.pdfUrl || '',
             "原填縣市": item.city || '',
@@ -195,10 +196,18 @@ const AdminDashboard: React.FC = () => {
             "整理說明": grouping.notes.join('；')
         }));
 
-        const ws = XLSX.utils.json_to_sheet(dataToExport);
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, "簽署名單");
-        XLSX.writeFile(wb, `學生活動同意書簽署名單_${new Date().toISOString().split('T')[0]}.xlsx`);
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet("簽署名單");
+        if (dataToExport.length > 0) {
+            const headers = Object.keys(dataToExport[0]);
+            ws.addRow(headers);
+            dataToExport.forEach((row) => ws.addRow(headers.map((h) => row[h as keyof typeof row] ?? '')));
+        }
+        const buffer = await wb.xlsx.writeBuffer();
+        saveAs(
+            new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+            `學生活動同意書簽署名單_${new Date().toISOString().split('T')[0]}.xlsx`,
+        );
     };
 
     const filteredRows = normalizedSignatures.filter(({ record: item, grouping }) => {
